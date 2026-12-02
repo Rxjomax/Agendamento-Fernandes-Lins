@@ -86,9 +86,10 @@ interface AiBookingChatWidgetProps {
   currentUser: UserSession | null;
   onBookFromChat: (
     bookingData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'status'>
-  ) => Appointment;
+  ) => Appointment | null;
   onCancelFromChat: (appointmentId: string) => void;
   onOpenMyAgenda: () => void;
+  onOpenAuth?: () => void;
 }
 
 const getInitialSuggestions = (user: UserSession | null): string[] => {
@@ -101,8 +102,8 @@ const getInitialSuggestions = (user: UserSession | null): string[] => {
   }
   return [
     'Quais horários livres amanhã?',
-    'Adicionar compromisso sem cliente',
     'Agendar atendimento com cliente',
+    'Qual o horário de funcionamento?',
   ];
 };
 
@@ -114,6 +115,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
   onBookFromChat,
   onCancelFromChat,
   onOpenMyAgenda,
+  onOpenAuth,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -124,6 +126,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
 
   const activeServices = services.filter((s) => s.status === 'active');
   const primaryService = activeServices[0] || services[0];
+  const isAuthenticated = Boolean(currentUser);
   const isStaffOrMaster =
     currentUser?.role === 'master' || currentUser?.role === 'staff';
 
@@ -132,7 +135,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     role: 'assistant',
     content: user
       ? `Olá, ${user.name.split(' ')[0]}! Sou o assistente da agenda única da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres, verificar a pauta do dia, agendar atendimento com cliente, registrar compromisso sem cliente (audiência, prazo, reunião ou pessoal) ou cancelar protocolos.`
-      : `Olá! Sou o assistente de agenda da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres na pauta compartilhada, agendar um atendimento com cliente ou registrar um compromisso avulso sem cliente. Como posso ajudar?`,
+      : `Olá! Sou o assistente de agenda da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres na pauta compartilhada ou agendar um atendimento com cliente. Para marcar compromissos internos na agenda, faça login em sua conta. Como posso ajudar?`,
     timestamp: new Date().toLocaleTimeString('pt-BR', {
       hour: '2-digit',
       minute: '2-digit',
@@ -151,6 +154,9 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
       return prev;
     });
     setQuickReplies(getInitialSuggestions(currentUser));
+    if (!currentUser) {
+      setDraftEntryType('client');
+    }
   }, [currentUser]);
 
   // Draft state for active proposal card (both Client and Commitment modes)
@@ -234,6 +240,9 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     const todayISO = toDateISO(new Date());
 
     if (entryType === 'commitment') {
+      if (!isAuthenticated) {
+        return undefined;
+      }
       const targetDateISO =
         rawProposal.date >= todayISO ? rawProposal.date : todayISO;
       const validTime = /^\d{2}:\d{2}$/.test(rawProposal.startTime || '')
@@ -253,7 +262,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
 
       return {
         entryType: 'commitment',
-        serviceId: 'srv-compromisso',
+        serviceId: primaryService?.id || 'srv-atendimento-juridico',
         date: targetDateISO,
         startTime: validTime,
         durationMinutes: validDuration,
@@ -337,6 +346,9 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
       proposal.entryType === 'commitment' ? 'commitment' : 'client';
 
     if (mode === 'commitment') {
+      if (!isAuthenticated) {
+        return null;
+      }
       const title = (proposal.clientName || '').trim();
       if (title.length < 2 || !proposal.date || !proposal.startTime) {
         return null;
@@ -349,7 +361,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
         commitmentCategory: category,
         location: (proposal.location || '').trim() || undefined,
         notifyByEmail: Boolean(proposal.notifyByEmail),
-        serviceId: 'srv-compromisso',
+        serviceId: primaryService?.id || 'srv-atendimento-juridico',
         serviceName: category,
         lawyerName: primaryService?.specialist || 'Fernandes & Lins',
         durationMinutes: duration,
@@ -663,6 +675,16 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     }
 
     if (mode === 'commitment') {
+      if (!isAuthenticated) {
+        setCardError(
+          'Entre em sua conta (Master ou Funcionário) para marcar compromissos na agenda.'
+        );
+        if (onOpenAuth) {
+          setIsOpen(false);
+          onOpenAuth();
+        }
+        return;
+      }
       const title = (draftName || proposal.clientName || '').trim();
       if (title.length < 2) {
         setCardError('Informe o título do compromisso (ex: Audiência, Prazo, Reunião).');
@@ -741,7 +763,11 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
           : m
       )
     );
-    setQuickReplies(['Ver pauta de hoje', 'Adicionar compromisso sem cliente']);
+    setQuickReplies(
+      isAuthenticated
+        ? ['Ver pauta de hoje', 'Adicionar compromisso sem cliente']
+        : ['Quais horários livres amanhã?', 'Agendar outro atendimento']
+    );
   };
 
   return (
@@ -797,7 +823,8 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
               const activeDateForCard = draftDate || msg.proposal?.date || '';
               const activeTimeForCard =
                 draftStartTime || msg.proposal?.startTime || '';
-              const isCommitmentCard = draftEntryType === 'commitment';
+              const isCommitmentCard =
+                isAuthenticated && draftEntryType === 'commitment';
 
               const proposalService =
                 activeServices.find(
@@ -877,39 +904,46 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
                   {/* Interactive Proposal Card (Client OR Commitment) */}
                   {msg.proposal && !msg.bookedAppointment && (
                     <div className="mt-2.5 ml-8 w-[calc(100%-2rem)] bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
-                      {/* Mode Switcher */}
-                      <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftEntryType('client');
-                            setCardError(null);
-                          }}
-                          className={`min-h-[42px] px-2.5 py-2 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                            !isCommitmentCard
-                              ? 'bg-[#0B2545] text-[#FACC15]'
-                              : 'text-slate-600 hover:bg-slate-100'
-                          }`}
-                        >
+                      {/* Mode Switcher — Compromisso disponível apenas para conta conectada */}
+                      {isAuthenticated ? (
+                        <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftEntryType('client');
+                              setCardError(null);
+                            }}
+                            className={`min-h-[42px] px-2.5 py-2 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                              !isCommitmentCard
+                                ? 'bg-[#0B2545] text-[#FACC15]'
+                                : 'text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            <span>Com Cliente</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftEntryType('commitment');
+                              setCardError(null);
+                            }}
+                            className={`min-h-[42px] px-2.5 py-2 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                              isCommitmentCard
+                                ? 'bg-[#0B2545] text-[#FACC15]'
+                                : 'text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Bookmark className="w-3.5 h-3.5" />
+                            <span>Compromisso</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="px-3.5 py-2 border-b border-slate-200 bg-[#0B2545] text-[#FACC15] text-[11px] font-bold flex items-center gap-1.5">
                           <Users className="w-3.5 h-3.5" />
-                          <span>Com Cliente</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftEntryType('commitment');
-                            setCardError(null);
-                          }}
-                          className={`min-h-[42px] px-2.5 py-2 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                            isCommitmentCard
-                              ? 'bg-[#0B2545] text-[#FACC15]'
-                              : 'text-slate-600 hover:bg-slate-100'
-                          }`}
-                        >
-                          <Bookmark className="w-3.5 h-3.5" />
-                          <span>Compromisso</span>
-                        </button>
-                      </div>
+                          <span>Atendimento com Cliente</span>
+                        </div>
+                      )}
 
                       <div className="p-3.5 space-y-3 text-xs">
                         {!isCommitmentCard && activeServices.length > 1 && proposalService && (

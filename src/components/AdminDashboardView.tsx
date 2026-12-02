@@ -38,6 +38,7 @@ import {
   AppointmentStatus,
   AvailabilityConfig,
   DescriptionMode,
+  EmailReminderConfig,
   EntryType,
   RegisteredUser,
   ServiceItem,
@@ -63,6 +64,11 @@ import { AdminReportsView } from './AdminReportsView';
 import { AdminAvailabilityView } from './AdminAvailabilityView';
 import { AdminMasterDossierView } from './AdminMasterDossierView';
 import { BrandMark } from './BrandMark';
+import {
+  DEFAULT_CLIENT_REMINDER_CONFIG,
+  DEFAULT_COMMITMENT_REMINDER_CONFIG,
+  EmailReminderSelector,
+} from './EmailReminderSelector';
 import { processAndUploadImageFile } from '../utils/imageUpload';
 import { uploadPdfDocumentFile } from '../utils/pdfUpload';
 
@@ -180,6 +186,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [manualCaseDescription, setManualCaseDescription] = useState('');
   const [manualBriefSubject, setManualBriefSubject] = useState('');
   const [manualDocuments, setManualDocuments] = useState<AppointmentDocument[]>([]);
+  const [manualReminderConfig, setManualReminderConfig] =
+    useState<EmailReminderConfig>(DEFAULT_COMMITMENT_REMINDER_CONFIG);
   const [isUploadingManualPdf, setIsUploadingManualPdf] = useState(false);
   const [manualFormError, setManualFormError] = useState<string | null>(null);
   const manualPdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -372,7 +380,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setManualDurationMinutes(services[0]?.durationMinutes || 45);
     setManualCommitmentCategory('Compromisso');
     setManualLocation('');
-    setManualNotifyByEmail(false);
+    setManualNotifyByEmail(true);
+    setManualReminderConfig(DEFAULT_CLIENT_REMINDER_CONFIG);
     setManualClientName('');
     setManualClientPhone('');
     setManualClientCpf('');
@@ -396,7 +405,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setManualDurationMinutes(60);
     setManualCommitmentCategory('Compromisso');
     setManualLocation('');
-    setManualNotifyByEmail(false);
+    setManualNotifyByEmail(true);
+    setManualReminderConfig(DEFAULT_COMMITMENT_REMINDER_CONFIG);
     setManualClientName('');
     setManualClientPhone('');
     setManualClientCpf('');
@@ -421,6 +431,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setManualCommitmentCategory(appt.commitmentCategory || appt.serviceName || 'Compromisso');
     setManualLocation(appt.location || '');
     setManualNotifyByEmail(Boolean(appt.notifyByEmail));
+    setManualReminderConfig(
+      appt.emailReminderConfig ||
+        (appt.entryType === 'commitment'
+          ? DEFAULT_COMMITMENT_REMINDER_CONFIG
+          : DEFAULT_CLIENT_REMINDER_CONFIG)
+    );
     setManualClientName(appt.clientName);
     setManualClientPhone(appt.clientPhone);
     setManualClientCpf(appt.clientCpf || '');
@@ -504,6 +520,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           commitmentCategory: manualCommitmentCategory,
           location: manualLocation.trim() || undefined,
           notifyByEmail: manualNotifyByEmail,
+          emailReminderConfig: manualNotifyByEmail
+            ? manualReminderConfig
+            : { sendImmediate: false, reminders: [] },
           serviceId: srvId,
           serviceName: manualCommitmentCategory,
           lawyerName: 'Fernandes & Lins',
@@ -2619,20 +2638,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </div>
 
                   {!editingAppointment && (
-                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={manualNotifyByEmail}
-                        onChange={(e) => setManualNotifyByEmail(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0B2545]"
-                      />
-                      <span className="text-xs text-slate-700">
-                        <strong className="text-[#0B2545] block">
-                          Enviar aviso por e-mail (Resend)
-                        </strong>
-                        Opcional — o horário já bloqueia conflitos na pauta.
-                      </span>
-                    </label>
+                    <EmailReminderSelector
+                      enabled={manualNotifyByEmail}
+                      onEnabledChange={setManualNotifyByEmail}
+                      config={manualReminderConfig}
+                      onConfigChange={setManualReminderConfig}
+                      workdayStartTime={availability.startTime || '08:00'}
+                      isCommitment
+                      compact
+                    />
                   )}
                 </>
               ) : (

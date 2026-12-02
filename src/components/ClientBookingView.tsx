@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Lock,
   LogIn,
   MapPin,
   MessageCircle,
@@ -31,6 +32,7 @@ import {
   AppointmentDocument,
   AvailabilityConfig,
   DescriptionMode,
+  EmailReminderConfig,
   EntryType,
   ServiceItem,
   UserSession,
@@ -52,6 +54,11 @@ import {
 } from '../utils/timeSlots';
 import { FIRM_INFO } from '../data/seedData';
 import { BrandMark } from './BrandMark';
+import {
+  DEFAULT_CLIENT_REMINDER_CONFIG,
+  DEFAULT_COMMITMENT_REMINDER_CONFIG,
+  EmailReminderSelector,
+} from './EmailReminderSelector';
 
 const MONTHS_PT = [
   'Janeiro',
@@ -192,7 +199,12 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
   const [commitmentCustomTime, setCommitmentCustomTime] = useState<string>('');
   const [commitmentLocation, setCommitmentLocation] = useState('');
   const [commitmentNotes, setCommitmentNotes] = useState('');
-  const [commitmentNotifyEmail, setCommitmentNotifyEmail] = useState(false);
+  const [commitmentNotifyEmail, setCommitmentNotifyEmail] = useState(true);
+  const [commitmentReminderConfig, setCommitmentReminderConfig] =
+    useState<EmailReminderConfig>(DEFAULT_COMMITMENT_REMINDER_CONFIG);
+  const [clientNotifyEmail, setClientNotifyEmail] = useState(true);
+  const [clientReminderConfig, setClientReminderConfig] =
+    useState<EmailReminderConfig>(DEFAULT_CLIENT_REMINDER_CONFIG);
 
   // Campos de triagem preenchidos pela secretaria na recepção
   const [clientName, setClientName] = useState('');
@@ -226,21 +238,23 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
   }, []);
 
   const todayISO = useMemo(() => toDateISO(nowTick), [nowTick]);
+  const isAuthenticated = Boolean(currentUser);
   const isCommitmentMode = entryType === 'commitment';
-  const effectiveSelectedTime = isCommitmentMode
+  const canUseCommitmentMode = isCommitmentMode && isAuthenticated;
+  const effectiveSelectedTime = canUseCommitmentMode
     ? commitmentCustomTime || selectedTime
     : selectedTime;
-  const effectiveDurationMinutes = isCommitmentMode
+  const effectiveDurationMinutes = canUseCommitmentMode
     ? commitmentDuration
     : defaultService.durationMinutes;
 
   useEffect(() => {
-    if (isCommitmentMode) return;
+    if (canUseCommitmentMode) return;
     if (!selectedDateISO || selectedDateISO < todayISO || !isDateAvailable(selectedDateISO, availability).allowed) {
       setSelectedDateISO(initialAvailableDate);
       setSelectedTime('');
     }
-  }, [availability, isCommitmentMode, selectedDateISO, todayISO, initialAvailableDate]);
+  }, [availability, canUseCommitmentMode, selectedDateISO, todayISO, initialAvailableDate]);
 
   const timeSlots = useMemo<GeneratedTimeSlot[]>(() => {
     if (!selectedDateISO) return [];
@@ -306,7 +320,7 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
   const handleSelectDate = (dateObj: Date) => {
     const iso = toDateISO(dateObj);
     if (iso < todayISO) return;
-    if (!isCommitmentMode && !isDateAvailable(iso, availability).allowed) return;
+    if (!canUseCommitmentMode && !isDateAvailable(iso, availability).allowed) return;
     setSelectedDateISO(iso);
     setSelectedTime('');
     setErrors((p) => ({ ...p, time: '' }));
@@ -351,6 +365,10 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
     const newErrors: Record<string, string> = {};
 
     if (isCommitmentMode) {
+      if (!isAuthenticated) {
+        onOpenAuth();
+        return;
+      }
       if (!effectiveSelectedTime) {
         newErrors.time =
           'Escolha um horário na agenda ao lado ou informe o horário de início.';
@@ -392,6 +410,9 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
         commitmentCategory,
         location: commitmentLocation.trim() || undefined,
         notifyByEmail: commitmentNotifyEmail,
+        emailReminderConfig: commitmentNotifyEmail
+          ? commitmentReminderConfig
+          : { sendImmediate: false, reminders: [] },
         price: 0,
         durationMinutes: commitmentDuration,
         date: selectedDateISO,
@@ -414,7 +435,8 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
       setCommitmentTitle('');
       setCommitmentLocation('');
       setCommitmentNotes('');
-      setCommitmentNotifyEmail(false);
+      setCommitmentNotifyEmail(true);
+      setCommitmentReminderConfig(DEFAULT_COMMITMENT_REMINDER_CONFIG);
       setErrors({});
       return;
     }
@@ -488,6 +510,10 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
       serviceName: defaultService.name,
       lawyerName: 'Fernandes & Lins',
       entryType: 'client',
+      notifyByEmail: clientNotifyEmail,
+      emailReminderConfig: clientNotifyEmail
+        ? clientReminderConfig
+        : { sendImmediate: false, reminders: [] },
       price: defaultService.price,
       durationMinutes: defaultService.durationMinutes,
       date: selectedDateISO,
@@ -518,6 +544,8 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
     setCaseDescription('');
     setBriefSubject('');
     setDocuments([]);
+    setClientNotifyEmail(true);
+    setClientReminderConfig(DEFAULT_CLIENT_REMINDER_CONFIG);
     setErrors({});
   };
 
@@ -673,7 +701,7 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                   const isSelected = iso === selectedDateISO;
                   const isPast = iso < todayISO;
                   const availCheck = isDateAvailable(iso, availability);
-                  const canSelect = !isPast && (isCommitmentMode || availCheck.allowed);
+                  const canSelect = !isPast && (canUseCommitmentMode || availCheck.allowed);
                   const isToday = iso === todayISO;
                   const dayCount = appointments.filter(
                     (a) => a.date === iso && a.status !== 'cancelled'
@@ -1015,6 +1043,9 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
               >
                 <Bookmark className="w-4 h-4 shrink-0" />
                 <span>Compromisso na Agenda</span>
+                {!isAuthenticated && (
+                  <Lock className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                )}
               </button>
             </div>
 
@@ -1028,7 +1059,9 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                   {isCommitmentMode
-                    ? 'Adicione audiências, prazos, reuniões internas ou tarefas pessoais diretamente na pauta.'
+                    ? isAuthenticated
+                      ? 'Adicione audiências, prazos, reuniões internas ou tarefas pessoais diretamente na pauta.'
+                      : 'Recurso exclusivo para contas conectadas (Master ou Funcionário / Secretaria).'
                     : 'Preencha os dados do cliente que compareceu ou solicitou agendamento.'}
                 </p>
               </div>
@@ -1051,7 +1084,41 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
               </div>
             </div>
 
-            {isCommitmentMode ? (
+            {isCommitmentMode && !isAuthenticated ? (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 sm:p-8 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#0B2545] text-[#FACC15] flex items-center justify-center mx-auto">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="max-w-md mx-auto space-y-1.5">
+                  <h3 className="font-editorial text-xl font-bold text-[#0B2545]">
+                    Entre em sua conta para marcar compromissos
+                  </h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Para que os compromissos fiquem salvos e visíveis na agenda da conta Master e da equipe, é obrigatório estar conectado em uma conta antes de registrar.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0B2545] font-bold text-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Entrar na Conta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEntryType('client');
+                      setErrors({});
+                    }}
+                    className="w-full sm:w-auto min-h-[48px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-[#0B2545] font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Voltar para Atendimento com Cliente
+                  </button>
+                </div>
+              </div>
+            ) : isCommitmentMode ? (
               <div className="space-y-4">
                 <div>
                   <label
@@ -1188,20 +1255,14 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                   />
                 </div>
 
-                <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={commitmentNotifyEmail}
-                    onChange={(e) => setCommitmentNotifyEmail(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0B2545] focus:ring-[#1D4ED8]"
-                  />
-                  <span className="text-xs text-slate-700 leading-relaxed">
-                    <strong className="text-[#0B2545] block">
-                      Enviar aviso deste compromisso por e-mail (Resend)
-                    </strong>
-                    Mesmo sem marcar esta opção, o horário será bloqueado automaticamente na agenda para evitar novos agendamentos no mesmo período.
-                  </span>
-                </label>
+                <EmailReminderSelector
+                  enabled={commitmentNotifyEmail}
+                  onEnabledChange={setCommitmentNotifyEmail}
+                  config={commitmentReminderConfig}
+                  onConfigChange={setCommitmentReminderConfig}
+                  workdayStartTime={availability.startTime || '08:00'}
+                  isCommitment
+                />
               </div>
             ) : (
               <>
@@ -1601,9 +1662,20 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                 </div>
               )}
             </div>
+
+            <EmailReminderSelector
+              enabled={clientNotifyEmail}
+              onEnabledChange={setClientNotifyEmail}
+              config={clientReminderConfig}
+              onConfigChange={setClientReminderConfig}
+              workdayStartTime={availability.startTime || '08:00'}
+              isCommitment={false}
+            />
               </>
             )}
 
+            {(!isCommitmentMode || isAuthenticated) && (
+              <>
             {Object.values(errors).some(Boolean) && (
               <div
                 role="alert"
@@ -1658,6 +1730,8 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                 </span>
               </button>
             </div>
+              </>
+            )}
           </form>
         </div>
       </div>

@@ -14,6 +14,7 @@ import {
   AppointmentStatus,
   AvailabilityConfig,
   RegisteredUser,
+  ScheduledEmailRecord,
   ServiceItem,
   ToastMessage,
   UserRole,
@@ -49,9 +50,11 @@ import {
   calculateEndTime,
   formatDateShortBR,
   formatPhoneBR,
+  getScheduleForDayOfWeek,
   isAppointmentUpcoming,
   normalizeAvailabilityConfig,
   normalizePastAppointments,
+  parseDateISO,
 } from './utils/timeSlots';
 import { ClientBookingView } from './components/ClientBookingView';
 import { ClientAgendaView } from './components/ClientAgendaView';
@@ -810,7 +813,69 @@ export function App() {
     }
   };
 
+  const resolveWorkdayStartForDate = (dateISO: string): string => {
+    try {
+      const dateObj = parseDateISO(dateISO);
+      const daySchedule = getScheduleForDayOfWeek(dateObj.getDay(), availability);
+      return daySchedule.startTime || availability.startTime || '08:00';
+    } catch {
+      return availability.startTime || '08:00';
+    }
+  };
+
+  const cancelAppointmentScheduledEmails = async (
+    appointment: Appointment | undefined
+  ) => {
+    const ids = (appointment?.scheduledEmails || [])
+      .map((s) => s.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (ids.length === 0) return;
+
+    try {
+      const resp = await fetch('/api/cancel-scheduled-emails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emailIds: ids }),
+      });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        const cancelledCount = Array.isArray(data?.cancelledIds)
+          ? data.cancelledIds.length
+          : 0;
+        if (cancelledCount > 0) {
+          addToast(
+            'Lembretes cancelados',
+            `${cancelledCount} e-mail(s) agendado(s) no Resend foram cancelados.`
+          );
+        }
+      }
+    } catch {
+      // ignora silenciosamente se offline
+    }
+  };
+
   const triggerAutomaticEmail = async (appointment: Appointment) => {
+    const isCommitment = appointment.entryType === 'commitment';
+    const reminderConfig = appointment.emailReminderConfig || {
+      sendImmediate: !isCommitment,
+      reminders: isCommitment
+        ? (['week_before', 'day_before', 'morning_of'] as const)
+        : ([] as const),
+    };
+    const emailOptions = {
+      sendImmediate: reminderConfig.sendImmediate,
+      reminders: [...reminderConfig.reminders],
+      workdayStartTime: resolveWorkdayStartForDate(appointment.date),
+    };
+
+    if (!emailOptions.sendImmediate && emailOptions.reminders.length === 0) {
+      setEmailDispatchState({
+        status: 'idle',
+        to: configuredNotificationEmail,
+      });
+      return;
+    }
+
     setEmailDispatchState({
       status: 'sending',
       to: configuredNotificationEmail,
@@ -819,7 +884,7 @@ export function App() {
       let resp = await fetch('/api/send-appointment-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appointment }),
+        body: JSON.stringify({ appointment, emailOptions }),
       });
 
       // Em ambientes serverless (ex: Vercel, limite de 4.5 MB por requisição),
@@ -835,7 +900,7 @@ export function App() {
         resp = await fetch('/api/send-appointment-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ appointment: lightweightAppointment }),
+          body: JSON.stringify({ appointment: lightweightAppointment, emailOptions }),
         });
       }
 
@@ -847,20 +912,70 @@ export function App() {
         data = {};
       }
 
+      const scheduledList: ScheduledEmailRecord[] = Array.isArray(data?.scheduled)
+        ? data.scheduled
+        : [];
+      const skippedList = Array.isArray(data?.skipped) ? data.skipped : [];
+
+      if (scheduledList.length > 0) {
+        const mergedWithScheduled: Appointment = {
+          ...appointment,
+          scheduledEmails: scheduledList,
+        };
+        setAppointments((prev) => {
+          const next = prev.map((a) =>
+            a.id === appointment.id ? { ...a, scheduledEmails: scheduledList } : a
+          );
+          saveAppointmentsToLocalStorage(next);
+          return next;
+        });
+        setLastBookedAppointment((prev) =>
+          prev && prev.id === appointment.id
+            ? { ...prev, scheduledEmails: scheduledList }
+            : prev
+        );
+        persistAppointmentToBackend(mergedWithScheduled);
+      }
+
       if (resp.ok && data.sent) {
+        const targetTo = data.to || configuredNotificationEmail;
         setEmailDispatchState({
           status: 'sent',
-          to: data.to || configuredNotificationEmail,
+          to: targetTo,
+          immediateSent: Boolean(data.immediateSent),
+          sameDayFallbackSent: Boolean(data.sameDayFallbackSent),
+          scheduled: scheduledList,
+          skipped: skippedList,
         });
-        addToast(
-          'E-mail automático enviado!',
-          `Comprovante enviado para ${data.to || configuredNotificationEmail}.`
-        );
+        if (scheduledList.length > 0 && !data.immediateSent) {
+          addToast(
+            `${scheduledList.length} lembrete(s) programado(s)!`,
+            `Avisos agendados via Resend para ${targetTo}.`
+          );
+        } else if (scheduledList.length > 0 && data.immediateSent) {
+          addToast(
+            'E-mail enviado e lembretes programados!',
+            `Confirmação + ${scheduledList.length} lembrete(s) para ${targetTo}.`
+          );
+        } else {
+          addToast(
+            'E-mail automático enviado!',
+            `Comprovante enviado para ${targetTo}.`
+          );
+        }
       } else if (data?.needsConfiguration) {
         setEmailDispatchState({
           status: 'needs_config',
           to: data.to || configuredNotificationEmail,
           message: data.message,
+        });
+      } else if (resp.ok && data?.warning) {
+        setEmailDispatchState({
+          status: 'error',
+          to: data?.to || configuredNotificationEmail,
+          message: data.warning,
+          scheduled: scheduledList,
+          skipped: skippedList,
         });
       } else {
         const fallbackErr = !resp.ok
@@ -870,6 +985,8 @@ export function App() {
           status: 'error',
           to: data?.to || configuredNotificationEmail,
           message: data?.error || fallbackErr,
+          scheduled: scheduledList,
+          skipped: skippedList,
         });
       }
     } catch {
@@ -898,6 +1015,15 @@ export function App() {
   const handleCompleteBooking = (
     bookingData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'status'>
   ) => {
+    if (bookingData.entryType === 'commitment' && !currentUser) {
+      addToast(
+        'Login obrigatório',
+        'Entre em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+      );
+      navigateTo('auth');
+      return;
+    }
+
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const newAppointment: Appointment = {
       ...bookingData,
@@ -941,9 +1067,17 @@ export function App() {
 
   const handleBookFromAiChat = (
     bookingData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'status'>
-  ): Appointment => {
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
+  ): Appointment | null => {
     const isCommitment = bookingData.entryType === 'commitment';
+    if (isCommitment && !currentUser) {
+      addToast(
+        'Login obrigatório',
+        'Faça login em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+      );
+      return null;
+    }
+
+    const randomNum = Math.floor(1000 + Math.random() * 9000);
     const newAppointment: Appointment = {
       ...bookingData,
       id: `apt-${Date.now()}`,
@@ -981,6 +1115,15 @@ export function App() {
   const handleCreateAppointmentByAdmin = (
     apptData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'endTime'>
   ) => {
+    if (apptData.entryType === 'commitment' && !currentUser) {
+      addToast(
+        'Login obrigatório',
+        'Entre em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+      );
+      navigateTo('auth');
+      return;
+    }
+
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const newAppointment: Appointment = {
       ...apptData,
@@ -1024,6 +1167,11 @@ export function App() {
     id: string,
     status: AppointmentStatus
   ) => {
+    const existingBeforeUpdate = appointments.find((a) => a.id === id);
+    if (status === 'cancelled' && existingBeforeUpdate?.scheduledEmails?.length) {
+      void cancelAppointmentScheduledEmails(existingBeforeUpdate);
+    }
+
     let updatedTarget: Appointment | undefined;
     setAppointments((prev) => {
       const next = prev.map((a) => {
@@ -1031,6 +1179,7 @@ export function App() {
         updatedTarget = {
           ...a,
           status,
+          ...(status === 'cancelled' ? { scheduledEmails: [] } : {}),
           completedAt:
             status === 'completed'
               ? a.completedAt || new Date().toISOString()
@@ -1041,11 +1190,12 @@ export function App() {
       saveAppointmentsToLocalStorage(next);
       return next;
     });
-    const target = updatedTarget || appointments.find((a) => a.id === id);
+    const target = updatedTarget || existingBeforeUpdate;
     if (target) {
       const nextAppt: Appointment = {
         ...target,
         status,
+        ...(status === 'cancelled' ? { scheduledEmails: [] } : {}),
         completedAt:
           status === 'completed'
             ? target.completedAt || new Date().toISOString()
@@ -1070,6 +1220,9 @@ export function App() {
 
   const handleDeleteAppointment = (id: string) => {
     const target = appointments.find((a) => a.id === id);
+    if (target?.scheduledEmails?.length) {
+      void cancelAppointmentScheduledEmails(target);
+    }
     setAppointments((prev) => {
       const next = prev.filter((a) => a.id !== id);
       saveAppointmentsToLocalStorage(next);
@@ -1386,7 +1539,9 @@ export function App() {
                   handleUpdateAppointmentStatus(id, 'cancelled')
                 }
                 onUpdateStatus={handleUpdateAppointmentStatus}
-                onCreateCommitment={handleCreateAppointmentByAdmin}
+                onCreateCommitment={
+                  currentUser ? handleCreateAppointmentByAdmin : undefined
+                }
                 onNewBooking={() => navigateTo('booking')}
                 onOpenAuth={() => navigateTo('auth')}
                 onOpenAdmin={
@@ -1546,6 +1701,7 @@ export function App() {
         onBookFromChat={handleBookFromAiChat}
         onCancelFromChat={(id) => handleUpdateAppointmentStatus(id, 'cancelled')}
         onOpenMyAgenda={() => navigateTo('my-agenda')}
+        onOpenAuth={() => navigateTo('auth')}
       />
 
       <CookieConsentBanner onOpenPrivacy={() => navigateTo('privacy')} />

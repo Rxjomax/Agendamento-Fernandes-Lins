@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import {
+  cancelScheduledEmails,
   getEmailConfigStatus,
   sendAppointmentEmail,
 } from './server/resendEmail';
@@ -360,15 +361,32 @@ async function startServer() {
 
   app.post('/api/send-appointment-email', async (req, res) => {
     try {
-      const { appointment } = req.body || {};
-      const result = await sendAppointmentEmail(appointment, UPLOADS_DIR);
+      const { appointment, emailOptions } = req.body || {};
+      const result = await sendAppointmentEmail(
+        appointment,
+        UPLOADS_DIR,
+        emailOptions
+      );
       res.status(result.statusCode).json(result.body);
     } catch (err) {
       console.error('Erro em /api/send-appointment-email (Resend):', err);
       res.status(500).json({
         sent: false,
         provider: 'resend',
-        error: 'Falha ao enviar e-mail automático via Resend.',
+        error: 'Falha ao enviar/agendar e-mail automático via Resend.',
+      });
+    }
+  });
+
+  app.post('/api/cancel-scheduled-emails', async (req, res) => {
+    try {
+      const { emailIds } = req.body || {};
+      const result = await cancelScheduledEmails(emailIds);
+      res.status(result.statusCode).json(result.body);
+    } catch (err) {
+      console.error('Erro em /api/cancel-scheduled-emails (Resend):', err);
+      res.status(500).json({
+        error: 'Falha ao cancelar lembretes agendados no Resend.',
       });
     }
   });

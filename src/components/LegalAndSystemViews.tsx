@@ -12,7 +12,7 @@ import {
   MessageCircle,
   Shield,
 } from 'lucide-react';
-import { Appointment } from '../types/scheduling';
+import { Appointment, ScheduledEmailRecord } from '../types/scheduling';
 import {
   formatDateLongBR,
   formatFileSize,
@@ -31,6 +31,15 @@ export interface EmailDispatchState {
   status: 'idle' | 'sending' | 'sent' | 'needs_config' | 'error';
   to: string;
   message?: string;
+  immediateSent?: boolean;
+  sameDayFallbackSent?: boolean;
+  scheduled?: ScheduledEmailRecord[];
+  skipped?: Array<{
+    offset: string;
+    label: string;
+    reason: 'past' | 'beyond_30_days' | 'error';
+    detail?: string;
+  }>;
 }
 
 interface ThankYouViewProps {
@@ -90,9 +99,9 @@ export const ThankYouView: React.FC<ThankYouViewProps> = ({
       ? appointment.caseDescription
       : appointment.briefSubject;
   const showEmailStatusBanner =
-    !isCommitment ||
+    (appointment.notifyByEmail !== false && !isCommitment) ||
     appointment.notifyByEmail === true ||
-    (emailDispatchState && emailDispatchState.status !== 'idle');
+    Boolean(emailDispatchState && emailDispatchState.status !== 'idle');
 
   const handleCopySummary = () => {
     const summaryText = isCommitment
@@ -299,29 +308,70 @@ export const ThankYouView: React.FC<ThankYouViewProps> = ({
           >
             <div className="flex items-start gap-2.5">
               <Mail className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
+              <div className="min-w-0">
                 {emailDispatchState?.status === 'sent' ? (
                   <>
                     <p className="font-bold">
-                      E-mail automático enviado via Resend para{' '}
+                      {emailDispatchState.scheduled &&
+                      emailDispatchState.scheduled.length > 0
+                        ? emailDispatchState.immediateSent
+                          ? `Confirmação enviada e ${emailDispatchState.scheduled.length} lembrete(s) programado(s) para `
+                          : `${emailDispatchState.scheduled.length} lembrete(s) programado(s) via Resend para `
+                        : 'E-mail automático enviado via Resend para '}
                       <span className="font-mono-tabular">
                         {emailDispatchState.to || DEFAULT_NOTIFICATION_EMAIL}
                       </span>
                     </p>
-                    <p className="opacity-85 mt-0.5">
-                      {isCommitment
-                        ? 'Lembrete do compromisso entregue automaticamente.'
-                        : `Cópia integral da ficha do atendimento${
-                            appointment.documents &&
-                            appointment.documents.length > 0
-                              ? ` e ${appointment.documents.length} PDF(s) anexado(s)`
-                              : ''
-                          } entregue automaticamente.`}
-                    </p>
+                    {emailDispatchState.scheduled &&
+                    emailDispatchState.scheduled.length > 0 ? (
+                      <ul className="mt-1.5 space-y-1 text-[11px] opacity-95">
+                        {emailDispatchState.scheduled.map((item) => {
+                          const d = new Date(item.scheduledAt);
+                          const formatted = Number.isNaN(d.getTime())
+                            ? item.scheduledAt
+                            : d.toLocaleString('pt-BR', {
+                                timeZone: 'America/Recife',
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              });
+                          return (
+                            <li key={item.id} className="font-medium">
+                              • {item.label}:{' '}
+                              <span className="font-mono-tabular">
+                                {formatted}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="opacity-85 mt-0.5">
+                        {emailDispatchState.sameDayFallbackSent
+                          ? 'Como o início do expediente de hoje já passou, o lembrete foi enviado imediatamente.'
+                          : isCommitment
+                          ? 'Lembrete do compromisso entregue automaticamente.'
+                          : `Cópia integral da ficha do atendimento${
+                              appointment.documents &&
+                              appointment.documents.length > 0
+                                ? ` e ${appointment.documents.length} PDF(s) anexado(s)`
+                                : ''
+                            } entregue automaticamente.`}
+                      </p>
+                    )}
+                    {emailDispatchState.skipped &&
+                      emailDispatchState.skipped.some(
+                        (s) => s.reason === 'beyond_30_days'
+                      ) && (
+                        <p className="mt-1.5 text-[11px] opacity-85">
+                          Nota: lembretes com mais de 30 dias de antecedência excedem o limite atual de agendamento do Resend.
+                        </p>
+                      )}
                   </>
                 ) : emailDispatchState?.status === 'sending' ? (
                   <p className="font-semibold">
-                    Enviando comprovante via Resend para{' '}
+                    Programando avisos via Resend para{' '}
                     <span className="font-mono-tabular">
                       {emailDispatchState.to || DEFAULT_NOTIFICATION_EMAIL}
                     </span>

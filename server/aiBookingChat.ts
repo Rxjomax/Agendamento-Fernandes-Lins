@@ -376,7 +376,8 @@ MODOS DE REGISTRO DISPONÍVEIS NO SISTEMA ATUAL:
    - Campos opcionais no chat (mas aceitos): CPF (\`clientCpf\`), Endereço (\`clientAddress\`), E-mail (\`clientEmail\`) e Assunto/Observações (\`notes\`).
    - Envia confirmação automática por e-mail (Resend). Se precisar anexar documentos PDF ou preencher relato jurídico detalhado, oriente que pode usar o formulário principal de Recepção ou editar depois no Painel.
 
-2. **Compromisso na Agenda sem cliente (\`entryType: "commitment"\`)**:
+2. **Compromisso na Agenda sem cliente (\`entryType: "commitment"\`) — EXCLUSIVO PARA CONTA CONECTADA**:
+   - ${currentUser ? 'PERMITIDO nesta sessão (usuário conectado).' : 'BLOQUEADO nesta sessão porque o visitante NÃO está logado em uma conta! Se o usuário pedir para marcar/adicionar um compromisso sem cliente, NÃO gere bookingProposal (use hasBookingProposal=false e action="NONE") e oriente de forma clara e cordial a clicar em "Entrar" no topo da página para acessar uma conta (Master ou Funcionário) antes de marcar compromissos.'}
    - Serve para registrar compromissos sem vincular cliente (não pede CPF, telefone nem endereço).
    - Categorias válidas em \`commitmentCategory\`: "Compromisso", "Audiência", "Prazo Processual", "Reunião Interna", "Diligência", "Pessoal".
    - Campos: Título do compromisso em \`clientName\` (ex: "Audiência TRT-6", "Prazo Recurso", "Reunião interna dos sócios"), \`commitmentCategory\`, \`date\` (\`YYYY-MM-DD\`), \`startTime\` (\`HH:mm\`), \`durationMinutes\` (padrão 60; pode ser 15, 30, 45, 60, 90, 120, 180 ou 240), \`location\` (opcional: fórum, sala ou link), \`notes\` (opcional) e \`notifyByEmail\` (opcional, padrão false).
@@ -399,8 +400,7 @@ REGRAS DE RESPOSTA:
 - Nunca invente horários livres, advogados ou áreas fora dos dados acima.
 - Se o usuário perguntar o que há na agenda hoje/amanhã/semana, liste objetivamente os itens da PAUTA FUTURA VISÍVEL (diferenciando atendimentos de compromissos).
 - Se o usuário quiser **adicionar um compromisso sem cliente** (ex: audiência, prazo, reunião interna, diligência, compromisso pessoal, lembrete na agenda):
-  - Preencha \`bookingProposal\` com \`entryType: "commitment"\`, \`clientName\` = título do compromisso, \`commitmentCategory\`, \`date\`, \`startTime\`, \`durationMinutes\` (padrão 60 se não informado), \`location\` e \`notes\` se mencionados.
-  - Defina \`hasBookingProposal = true\` e \`action = "PROPOSE_BOOKING"\` (ou \`"CONFIRM_BOOKING_NOW"\` se o usuário já passou título + data + horário e pediu expressamente para salvar/confirmar direto).
+  ${currentUser ? '- Preencha `bookingProposal` com `entryType: "commitment"`, `clientName` = título do compromisso, `commitmentCategory`, `date`, `startTime`, `durationMinutes` (padrão 60 se não informado), `location` e `notes` se mencionados.\n  - Defina `hasBookingProposal = true` e `action = "PROPOSE_BOOKING"` (ou `"CONFIRM_BOOKING_NOW"` se o usuário já passou título + data + horário e pediu expressamente para salvar/confirmar direto).' : '- NÃO permita agendar compromisso sem login. Defina `hasBookingProposal = false`, `action = "NONE"`, e informe que é obrigatório entrar em uma conta (Master ou Funcionário) usando o botão "Entrar" no topo da página para marcar compromissos na agenda.'}
 - Se o usuário quiser **agendar atendimento com cliente**:
   - Preencha \`bookingProposal\` com \`entryType: "client"\`, \`serviceId\` (ID exato do catálogo), \`date\`, \`startTime\` livre, e quaisquer dados do cliente mencionados (\`clientName\`, \`clientPhone\`, \`clientCpf\`, \`clientAddress\`, \`clientEmail\`, \`notes\`).
   - Defina \`hasBookingProposal = true\` e \`action = "PROPOSE_BOOKING"\` (ou \`"CONFIRM_BOOKING_NOW"\` apenas se nome completo e WhatsApp válido já tiverem sido informados e o operador confirmar).
@@ -529,9 +529,24 @@ REGRAS DE RESPOSTA:
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/i, '');
 
+    const parsedBody = JSON.parse(cleanedJson);
+
+    // Garantia server-side: visitantes sem login não podem receber proposta/criação de compromisso
+    if (!currentUser && parsedBody?.bookingProposal?.entryType === 'commitment') {
+      parsedBody.hasBookingProposal = false;
+      parsedBody.action = 'NONE';
+      delete parsedBody.bookingProposal;
+      parsedBody.reply =
+        'Para marcar compromissos na agenda, é obrigatório entrar em uma conta primeiro. Clique em "Entrar" no topo da página para acessar sua conta Master ou Funcionário.';
+      parsedBody.suggestedQuickReplies = [
+        'Quais horários livres amanhã?',
+        'Agendar atendimento com cliente',
+      ];
+    }
+
     return {
       statusCode: 200,
-      body: JSON.parse(cleanedJson),
+      body: parsedBody,
     };
   } catch (error) {
     console.error('Erro em /api/ai-booking-chat:', error);

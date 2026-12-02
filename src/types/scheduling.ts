@@ -28,6 +28,20 @@ export type AppointmentStatus = 'confirmed' | 'pending' | 'cancelled' | 'complet
 
 export type EntryType = 'client' | 'commitment';
 
+export type EmailReminderOffset = 'week_before' | 'day_before' | 'morning_of';
+
+export interface EmailReminderConfig {
+  sendImmediate: boolean;
+  reminders: EmailReminderOffset[];
+}
+
+export interface ScheduledEmailRecord {
+  id: string;
+  offset: EmailReminderOffset;
+  label: string;
+  scheduledAt: string;
+}
+
 export interface AppointmentReview {
   rating: number;
   comment: string;
@@ -42,6 +56,8 @@ export interface Appointment {
   commitmentCategory?: string;
   location?: string;
   notifyByEmail?: boolean;
+  emailReminderConfig?: EmailReminderConfig;
+  scheduledEmails?: ScheduledEmailRecord[];
   serviceId: string;
   serviceName: string;
   lawyerName?: string;

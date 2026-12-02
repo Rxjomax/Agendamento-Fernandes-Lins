@@ -33,6 +33,7 @@ import {
   Appointment,
   AppointmentStatus,
   AvailabilityConfig,
+  EmailReminderConfig,
   UserSession,
 } from '../types/scheduling';
 import {
@@ -53,6 +54,10 @@ import {
   downloadAppointmentICS,
 } from '../utils/notificationLinks';
 import { FIRM_INFO } from '../data/seedData';
+import {
+  DEFAULT_COMMITMENT_REMINDER_CONFIG,
+  EmailReminderSelector,
+} from './EmailReminderSelector';
 
 const COMMITMENT_CATEGORIES = [
   'Compromisso',
@@ -304,14 +309,27 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
   const [commitmentDuration, setCommitmentDuration] = useState<number>(60);
   const [commitmentLocation, setCommitmentLocation] = useState('');
   const [commitmentNotes, setCommitmentNotes] = useState('');
-  const [commitmentNotifyEmail, setCommitmentNotifyEmail] = useState(false);
+  const [commitmentNotifyEmail, setCommitmentNotifyEmail] = useState(true);
+  const [commitmentReminderConfig, setCommitmentReminderConfig] =
+    useState<EmailReminderConfig>(DEFAULT_COMMITMENT_REMINDER_CONFIG);
   const [commitmentError, setCommitmentError] = useState<string | null>(null);
 
+  const isAuthenticated = Boolean(currentUser);
   const isStaffOrMaster =
     currentUser?.role === 'master' || currentUser?.role === 'staff';
   const isMaster = currentUser?.role === 'master';
 
+  useEffect(() => {
+    if (!isAuthenticated && isCommitmentModalOpen) {
+      setIsCommitmentModalOpen(false);
+    }
+  }, [isAuthenticated, isCommitmentModalOpen]);
+
   const openCommitmentModal = (prefillDate?: string) => {
+    if (!isAuthenticated) {
+      onOpenAuth();
+      return;
+    }
     setCommitmentTitle('');
     setCommitmentCategory('Compromisso');
     setCommitmentDate(prefillDate || selectedDayISO || todayISO);
@@ -319,13 +337,19 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
     setCommitmentDuration(60);
     setCommitmentLocation('');
     setCommitmentNotes('');
-    setCommitmentNotifyEmail(false);
+    setCommitmentNotifyEmail(true);
+    setCommitmentReminderConfig(DEFAULT_COMMITMENT_REMINDER_CONFIG);
     setCommitmentError(null);
     setIsCommitmentModalOpen(true);
   };
 
   const handleCommitmentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      setIsCommitmentModalOpen(false);
+      onOpenAuth();
+      return;
+    }
     if (!onCreateCommitment) return;
     setCommitmentError(null);
 
@@ -350,6 +374,9 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
       commitmentCategory,
       location: commitmentLocation.trim() || undefined,
       notifyByEmail: commitmentNotifyEmail,
+      emailReminderConfig: commitmentNotifyEmail
+        ? commitmentReminderConfig
+        : { sendImmediate: false, reminders: [] },
       durationMinutes: commitmentDuration,
       price: 0,
       date: commitmentDate,
@@ -704,7 +731,7 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
               <span>Entrar (Master / Secretaria)</span>
             </button>
           )}
-          {onCreateCommitment && (
+          {isAuthenticated && onCreateCommitment && (
             <button
               type="button"
               onClick={() => openCommitmentModal(selectedDayISO)}
@@ -1098,7 +1125,7 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                {onCreateCommitment && (
+                {isAuthenticated && onCreateCommitment && (
                   <button
                     type="button"
                     onClick={() => openCommitmentModal(selectedDayISO)}
@@ -1308,10 +1335,12 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
                 Nenhum registro encontrado nesta visualização
               </h3>
               <p className="text-sm text-slate-600 max-w-md mx-auto mt-1 mb-5">
-                Ajuste o filtro, adicione um compromisso avulso ou registre um novo atendimento pela Recepção.
+                {isAuthenticated
+                  ? 'Ajuste o filtro, adicione um compromisso avulso ou registre um novo atendimento pela Recepção.'
+                  : 'Ajuste o filtro, entre em sua conta para marcar compromissos ou registre um novo atendimento pela Recepção.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
-                {onCreateCommitment && (
+                {isAuthenticated && onCreateCommitment ? (
                   <button
                     type="button"
                     onClick={() => openCommitmentModal(selectedDayISO)}
@@ -1319,6 +1348,15 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
                   >
                     <CalendarPlus className="w-4 h-4 text-[#1D4ED8]" />
                     Novo Compromisso
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-blue-50 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4 text-[#1D4ED8]" />
+                    Entrar na Conta
                   </button>
                 )}
                 <button
@@ -1611,6 +1649,44 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
                 </div>
               )}
 
+              {/* Lembretes Agendados via Resend */}
+              {selectedAppointment.scheduledEmails &&
+                selectedAppointment.scheduledEmails.length > 0 &&
+                selectedAppointment.status !== 'cancelled' && (
+                  <div className="rounded-xl bg-green-50 border border-green-200 p-3.5 text-xs text-[#14532D]">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Lembretes por e-mail programados ({selectedAppointment.scheduledEmails.length})
+                      </span>
+                    </p>
+                    <ul className="mt-1.5 space-y-1 text-[11px]">
+                      {selectedAppointment.scheduledEmails.map((item) => {
+                        const d = new Date(item.scheduledAt);
+                        const formatted = Number.isNaN(d.getTime())
+                          ? item.scheduledAt
+                          : d.toLocaleString('pt-BR', {
+                              timeZone: 'America/Recife',
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                        return (
+                          <li key={item.id}>
+                            • <strong>{item.label}:</strong>{' '}
+                            <span className="font-mono-tabular">{formatted}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="mt-1.5 text-[11px] opacity-85">
+                      Se cancelar este registro, os lembretes pendentes são cancelados automaticamente.
+                    </p>
+                  </div>
+                )}
+
               {/* Bloco 4: Metadados Internos & Registro */}
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 px-1">
                 <span className="inline-flex items-center gap-1.5">
@@ -1785,7 +1861,7 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
       )}
 
       {/* MODAL: ADICIONAR COMPROMISSO NA AGENDA (SEM CLIENTE) */}
-      {isCommitmentModalOpen && onCreateCommitment && (
+      {isCommitmentModalOpen && isAuthenticated && onCreateCommitment && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1967,20 +2043,15 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
                 />
               </div>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={commitmentNotifyEmail}
-                  onChange={(e) => setCommitmentNotifyEmail(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0B2545] focus:ring-[#1D4ED8]"
-                />
-                <span className="text-xs text-slate-700 leading-relaxed">
-                  <strong className="text-[#0B2545] block">
-                    Enviar aviso deste compromisso por e-mail
-                  </strong>
-                  O horário já bloqueia automaticamente conflitos na recepção, mesmo sem enviar e-mail.
-                </span>
-              </label>
+              <EmailReminderSelector
+                enabled={commitmentNotifyEmail}
+                onEnabledChange={setCommitmentNotifyEmail}
+                config={commitmentReminderConfig}
+                onConfigChange={setCommitmentReminderConfig}
+                workdayStartTime={availability.startTime || '08:00'}
+                isCommitment
+                compact
+              />
 
               <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2.5">
                 <button
