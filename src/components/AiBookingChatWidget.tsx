@@ -102,8 +102,8 @@ const getInitialSuggestions = (user: UserSession | null): string[] => {
   }
   return [
     'Quais horários livres amanhã?',
-    'Agendar atendimento com cliente',
     'Qual o horário de funcionamento?',
+    'Onde fica o escritório?',
   ];
 };
 
@@ -135,7 +135,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     role: 'assistant',
     content: user
       ? `Olá, ${user.name.split(' ')[0]}! Sou o assistente da agenda única da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres, verificar a pauta do dia, agendar atendimento com cliente, registrar compromisso sem cliente (audiência, prazo, reunião ou pessoal) ou cancelar protocolos.`
-      : `Olá! Sou o assistente de agenda da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres na pauta compartilhada ou agendar um atendimento com cliente. Para marcar compromissos internos na agenda, faça login em sua conta. Como posso ajudar?`,
+      : `Olá! Sou o assistente de agenda da Fernandes & Lins Assessoria Jurídica.\n\nPosso consultar horários livres e informações do escritório. Para agendar atendimentos de clientes ou marcar compromissos na agenda, faça login em sua conta. Como posso ajudar?`,
     timestamp: new Date().toLocaleTimeString('pt-BR', {
       hour: '2-digit',
       minute: '2-digit',
@@ -231,7 +231,7 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
   const normalizeAndValidateProposal = (
     rawProposal?: AiBookingProposal
   ): AiBookingProposal | undefined => {
-    if (!rawProposal || !rawProposal.date) {
+    if (!isAuthenticated || !rawProposal || !rawProposal.date) {
       return undefined;
     }
 
@@ -240,9 +240,6 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     const todayISO = toDateISO(new Date());
 
     if (entryType === 'commitment') {
-      if (!isAuthenticated) {
-        return undefined;
-      }
       const targetDateISO =
         rawProposal.date >= todayISO ? rawProposal.date : todayISO;
       const validTime = /^\d{2}:\d{2}$/.test(rawProposal.startTime || '')
@@ -342,13 +339,13 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
   const executeBookingCreation = (
     proposal: AiBookingProposal
   ): Appointment | null => {
+    if (!isAuthenticated) {
+      return null;
+    }
     const mode: EntryType =
       proposal.entryType === 'commitment' ? 'commitment' : 'client';
 
     if (mode === 'commitment') {
-      if (!isAuthenticated) {
-        return null;
-      }
       const title = (proposal.clientName || '').trim();
       if (title.length < 2 || !proposal.date || !proposal.startTime) {
         return null;
@@ -665,6 +662,16 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     proposal: AiBookingProposal
   ) => {
     setCardError(null);
+    if (!isAuthenticated) {
+      setCardError(
+        'Entre em sua conta (Master ou Funcionário) para agendar atendimentos ou compromissos.'
+      );
+      if (onOpenAuth) {
+        setIsOpen(false);
+        onOpenAuth();
+      }
+      return;
+    }
     const mode = draftEntryType;
     const chosenDate = draftDate || proposal.date;
     const chosenStartTime = draftStartTime || proposal.startTime;
@@ -675,16 +682,6 @@ export const AiBookingChatWidget: React.FC<AiBookingChatWidgetProps> = ({
     }
 
     if (mode === 'commitment') {
-      if (!isAuthenticated) {
-        setCardError(
-          'Entre em sua conta (Master ou Funcionário) para marcar compromissos na agenda.'
-        );
-        if (onOpenAuth) {
-          setIsOpen(false);
-          onOpenAuth();
-        }
-        return;
-      }
       const title = (draftName || proposal.clientName || '').trim();
       if (title.length < 2) {
         setCardError('Informe o título do compromisso (ex: Audiência, Prazo, Reunião).');

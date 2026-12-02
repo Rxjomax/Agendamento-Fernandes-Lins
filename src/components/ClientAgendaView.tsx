@@ -721,34 +721,37 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!currentUser && (
+          {!isAuthenticated ? (
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <LogIn className="w-4 h-4 text-[#FACC15]" />
+              <LogIn className="w-4 h-4" />
               <span>Entrar (Master / Secretaria)</span>
             </button>
+          ) : (
+            <>
+              {onCreateCommitment && (
+                <button
+                  type="button"
+                  onClick={() => openCommitmentModal(selectedDayISO)}
+                  className="inline-flex items-center justify-center gap-2 min-h-[48px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <CalendarPlus className="w-4 h-4 text-[#FACC15]" />
+                  <span>Novo Compromisso</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onNewBooking}
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Agendar na Recepção</span>
+              </button>
+            </>
           )}
-          {isAuthenticated && onCreateCommitment && (
-            <button
-              type="button"
-              onClick={() => openCommitmentModal(selectedDayISO)}
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <CalendarPlus className="w-4 h-4 text-[#FACC15]" />
-              <span>Novo Compromisso</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onNewBooking}
-            className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Agendar na Recepção</span>
-          </button>
         </div>
       </section>
 
@@ -1125,24 +1128,37 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                {isAuthenticated && onCreateCommitment && (
+                {isAuthenticated ? (
+                  <>
+                    {onCreateCommitment && (
+                      <button
+                        type="button"
+                        onClick={() => openCommitmentModal(selectedDayISO)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-300 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <CalendarPlus className="w-4 h-4 text-[#1D4ED8]" />
+                        <span>+ Compromisso</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onNewBooking}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0B2545] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Novo Agendamento</span>
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => openCommitmentModal(selectedDayISO)}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-300 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={onOpenAuth}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0B2545] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <CalendarPlus className="w-4 h-4 text-[#1D4ED8]" />
-                    <span>+ Compromisso</span>
+                    <LogIn className="w-4 h-4" />
+                    <span>Entrar para Agendar</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={onNewBooking}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0B2545] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Novo Agendamento</span>
-                </button>
               </div>
             </div>
 
@@ -1337,36 +1353,40 @@ export const ClientAgendaView: React.FC<ClientAgendaViewProps> = ({
               <p className="text-sm text-slate-600 max-w-md mx-auto mt-1 mb-5">
                 {isAuthenticated
                   ? 'Ajuste o filtro, adicione um compromisso avulso ou registre um novo atendimento pela Recepção.'
-                  : 'Ajuste o filtro, entre em sua conta para marcar compromissos ou registre um novo atendimento pela Recepção.'}
+                  : 'Ajuste o filtro ou entre em sua conta para registrar atendimentos e marcar compromissos na pauta.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
-                {isAuthenticated && onCreateCommitment ? (
-                  <button
-                    type="button"
-                    onClick={() => openCommitmentModal(selectedDayISO)}
-                    className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-blue-50 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <CalendarPlus className="w-4 h-4 text-[#1D4ED8]" />
-                    Novo Compromisso
-                  </button>
+                {isAuthenticated ? (
+                  <>
+                    {onCreateCommitment && (
+                      <button
+                        type="button"
+                        onClick={() => openCommitmentModal(selectedDayISO)}
+                        className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-blue-50 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <CalendarPlus className="w-4 h-4 text-[#1D4ED8]" />
+                        Novo Compromisso
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onNewBooking}
+                      className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Agendar na Recepção
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-blue-50 text-[#0B2545] text-xs font-bold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <LogIn className="w-4 h-4 text-[#1D4ED8]" />
+                    <LogIn className="w-4 h-4" />
                     Entrar na Conta
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={onNewBooking}
-                  className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#FACC15] text-[#0B2545] hover:bg-[#EAB308] text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  Agendar na Recepção
-                </button>
               </div>
             </div>
           ) : (

@@ -362,13 +362,13 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
 
   const validateAndSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onOpenAuth();
+      return;
+    }
     const newErrors: Record<string, string> = {};
 
     if (isCommitmentMode) {
-      if (!isAuthenticated) {
-        onOpenAuth();
-        return;
-      }
       if (!effectiveSelectedTime) {
         newErrors.time =
           'Escolha um horário na agenda ao lado ou informe o horário de início.';
@@ -1022,6 +1022,9 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
               >
                 <Users className="w-4 h-4 shrink-0" />
                 <span>Atendimento com Cliente</span>
+                {!isAuthenticated && (
+                  <Lock className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                )}
               </button>
 
               <button
@@ -1058,10 +1061,10 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                     : '2. Ficha do Cliente & Registro do Caso'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                  {isCommitmentMode
-                    ? isAuthenticated
-                      ? 'Adicione audiências, prazos, reuniões internas ou tarefas pessoais diretamente na pauta.'
-                      : 'Recurso exclusivo para contas conectadas (Master ou Funcionário / Secretaria).'
+                  {!isAuthenticated
+                    ? 'Acesso exclusivo para contas conectadas (Master ou Funcionário / Secretaria).'
+                    : isCommitmentMode
+                    ? 'Adicione audiências, prazos, reuniões internas ou tarefas pessoais diretamente na pauta.'
                     : 'Preencha os dados do cliente que compareceu ou solicitou agendamento.'}
                 </p>
               </div>
@@ -1084,17 +1087,19 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
               </div>
             </div>
 
-            {isCommitmentMode && !isAuthenticated ? (
+            {!isAuthenticated ? (
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 sm:p-8 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-[#0B2545] text-[#FACC15] flex items-center justify-center mx-auto">
                   <Lock className="w-5 h-5" />
                 </div>
                 <div className="max-w-md mx-auto space-y-1.5">
                   <h3 className="font-editorial text-xl font-bold text-[#0B2545]">
-                    Entre em sua conta para marcar compromissos
+                    {isCommitmentMode
+                      ? 'Entre em sua conta para marcar compromissos'
+                      : 'Entre em sua conta para agendar atendimentos'}
                   </h3>
                   <p className="text-sm text-slate-600 leading-relaxed">
-                    Para que os compromissos fiquem salvos e visíveis na agenda da conta Master e da equipe, é obrigatório estar conectado em uma conta antes de registrar.
+                    Para que todos os atendimentos e compromissos fiquem salvos e visíveis na agenda da conta Master e da equipe, é obrigatório estar conectado em uma conta antes de agendar.
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -1105,16 +1110,6 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
                   >
                     <LogIn className="w-4 h-4" />
                     <span>Entrar na Conta</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEntryType('client');
-                      setErrors({});
-                    }}
-                    className="w-full sm:w-auto min-h-[48px] px-5 py-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-[#0B2545] font-semibold text-xs transition-colors cursor-pointer"
-                  >
-                    Voltar para Atendimento com Cliente
                   </button>
                 </div>
               </div>
@@ -1674,7 +1669,7 @@ export const ClientBookingView: React.FC<ClientBookingViewProps> = ({
               </>
             )}
 
-            {(!isCommitmentMode || isAuthenticated) && (
+            {isAuthenticated && (
               <>
             {Object.values(errors).some(Boolean) && (
               <div

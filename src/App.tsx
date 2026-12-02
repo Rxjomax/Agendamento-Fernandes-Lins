@@ -1020,10 +1020,10 @@ export function App() {
   const handleCompleteBooking = (
     bookingData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'status'>
   ) => {
-    if (bookingData.entryType === 'commitment' && !currentUser) {
+    if (!currentUser) {
       addToast(
         'Login obrigatório',
-        'Entre em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+        'Entre em uma conta (Master ou Funcionário) para registrar atendimentos ou compromissos.'
       );
       navigateTo('auth');
       return;
@@ -1074,10 +1074,10 @@ export function App() {
     bookingData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'status'>
   ): Appointment | null => {
     const isCommitment = bookingData.entryType === 'commitment';
-    if (isCommitment && !currentUser) {
+    if (!currentUser) {
       addToast(
         'Login obrigatório',
-        'Faça login em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+        'Faça login em uma conta (Master ou Funcionário) para agendar atendimentos ou compromissos.'
       );
       return null;
     }
@@ -1120,10 +1120,10 @@ export function App() {
   const handleCreateAppointmentByAdmin = (
     apptData: Omit<Appointment, 'id' | 'code' | 'createdAt' | 'endTime'>
   ) => {
-    if (apptData.entryType === 'commitment' && !currentUser) {
+    if (!currentUser) {
       addToast(
         'Login obrigatório',
-        'Entre em uma conta (Master ou Funcionário) para marcar compromissos na agenda.'
+        'Entre em uma conta (Master ou Funcionário) para registrar atendimentos ou compromissos.'
       );
       navigateTo('auth');
       return;
