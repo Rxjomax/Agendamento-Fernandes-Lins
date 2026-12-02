@@ -72,7 +72,7 @@ function getCleanInitialDbState(): PersistedDatabaseState {
       },
       {
         id: 'usr-staff-1',
-        name: 'Mariana Costa',
+        name: 'Secretário(a)',
         email: 'secretaria@fernandeslins.adv.br',
         phone: '(81) 99810-4002',
         password: 'func123',

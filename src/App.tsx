@@ -155,11 +155,16 @@ function normalizeLegacyMasterFields<
     user.name === 'Dr. Henrique Fernandes' ||
     (user.id === 'usr-master-1' &&
       (!user.name || user.name === 'Dr. Henrique Fernandes'));
+  const isLegacyStaff =
+    user.name === 'Mariana Costa' ||
+    user.name === 'Marcela' ||
+    (user.id === 'usr-staff-1' && !user.name);
   const hasPlaceholderOab = user.oab === 'OAB/PE 41.820';
-  if (!isLegacyMaster && !hasPlaceholderOab) return user;
+  if (!isLegacyMaster && !isLegacyStaff && !hasPlaceholderOab) return user;
   return {
     ...user,
     ...(isLegacyMaster ? { name: 'Marciel Fernandes' } : {}),
+    ...(isLegacyStaff ? { name: 'Secretário(a)' } : {}),
     ...(hasPlaceholderOab ? { oab: undefined } : {}),
   };
 }
